@@ -76,7 +76,12 @@ impl SessionStore for TowerSessionStore {
             missing_session_warning();
             return Flash::default();
         };
-        match session.remove::<Flash>(&self.key).await {
+        // `remove` marks the session modified even when the key is absent, which saves it on every request.
+        let stored = match session.get::<Flash>(&self.key).await {
+            Ok(Some(_)) => session.remove::<Flash>(&self.key).await,
+            other => other,
+        };
+        match stored {
             Ok(Some(stored)) => stored,
             Ok(None) => Flash::default(),
             Err(e) => {
@@ -184,7 +189,11 @@ mod tests {
         let mut headers = HeaderMap::new();
         store.write(&mut headers, &exts, Flash::default()).await;
         // No-op: nothing written, session unchanged.
-        let parts = parts_with_session(session);
+        let parts = parts_with_session(session.clone());
         assert!(store.read_and_clear(&parts).await.is_empty());
+        assert!(
+            !session.is_modified(),
+            "reading an absent flash must not force a session save"
+        );
     }
 }
